@@ -112,7 +112,7 @@ function resolveUvToolBinDir(): string {
 // Copy of the process environment without uv/pip settings, so package-index
 // and config overrides defined on the pipeline cannot redirect resolution of
 // the snowflake-cli package. UV_TOOL_BIN_DIR is set explicitly afterwards.
-function uvChildEnv(uvToolBinDir: string): { [key: string]: string } {
+export function uvChildEnv(uvToolBinDir: string): { [key: string]: string } {
     const env: { [key: string]: string } = {};
     for (const [key, value] of Object.entries(process.env)) {
         if (value !== undefined && !/^(UV|PIP)_/.test(key)) {
@@ -180,7 +180,7 @@ function resolveStableVersion(): string {
     return stable;
 }
 
-function installerEnv(home: string): { [key: string]: string } {
+export function installerEnv(home: string): { [key: string]: string } {
     const env: { [key: string]: string } = {};
     for (const [key, value] of Object.entries(process.env)) {
         if (value !== undefined && !MANAGED_INSTALLER_OVERRIDES.includes(key)) {
@@ -191,6 +191,25 @@ function installerEnv(home: string): { [key: string]: string } {
     env['NON_INTERACTIVE'] = '1';
     env['SKIP_PATH_PROMPT'] = '1';
     return env;
+}
+
+// Tools the Snowflake-managed installer shells out to. Self-hosted agents may
+// not have them, and the task cannot install packages, so fail up front with a
+// clear message instead of a cryptic installer error.
+const MANAGED_INSTALLER_TOOLS = ['curl', 'openssl', 'tar'];
+
+export function findMissingTools(tools: string[], which: (tool: string) => string | undefined): string[] {
+    return tools.filter(tool => !which(tool));
+}
+
+function assertInstallerToolsAvailable() {
+    const missing = findMissingTools(MANAGED_INSTALLER_TOOLS, tool => tl.which(tool, false));
+    if (missing.length > 0) {
+        throw new Error(
+            `The Snowflake-managed installer requires ${missing.join(', ')} on the agent. ` +
+            `Install ${missing.length === 1 ? 'it' : 'them'} on the agent image and re-run the pipeline.`
+        );
+    }
 }
 
 // install.sh refuses to reinstall the version bin/snow already points to,
@@ -225,6 +244,10 @@ function installManagedSnowflakeCli(requestedVersion: string) {
     assertSupportedPlatform();
 
     const home = managedHome();
+    // A pinned version that is already installed needs no download tools.
+    if (requestedVersion === '' || !isManagedVersionInstalled(home, requestedVersion)) {
+        assertInstallerToolsAvailable();
+    }
     const version = requestedVersion !== '' ? requestedVersion : resolveStableVersion();
 
     if (isManagedVersionInstalled(home, version)) {

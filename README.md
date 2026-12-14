@@ -12,7 +12,7 @@ The extension contributes a single build task, `ConfigureSnowflakeCLI@1`, that e
 
 The Snowflake CLI version to install. For example, `3.34.0`. If not specified (or set to `latest`), the current stable Snowflake-managed release is installed.
 
-Versions from `3.29.0` use the Snowflake-managed build. The task runs Snowflake's managed installer (`install.sh --version <cliVersion> --no-auto-upgrade`), which verifies the release manifest signature and the binary checksum, and puts `snow` on `PATH` from `~/.local/share/snowflake-cli/bin`. It requires neither Python nor uv. The task fails if the installed version differs from the requested one, and reuses an already-installed version on persistent agents.
+Versions from `3.29.0` use the Snowflake-managed build. The task runs Snowflake's managed installer (`install.sh --version <cliVersion> --no-auto-upgrade`), which verifies the release manifest signature and the binary checksum, and puts `snow` on `PATH` from `~/.local/share/snowflake-cli/bin`. It requires neither Python nor uv, but the agent needs `curl`, `openssl` and `tar` (present on Microsoft-hosted Ubuntu agents); the task fails early with a clear message if one is missing. The task fails if the installed version differs from the requested one, and reuses an already-installed version on persistent agents.
 
 CLI auto-upgrade is turned off for the job (`--no-auto-upgrade` and `SNOWFLAKE_CLI_AUTO_UPGRADE=false`), whether you pin `cliVersion` or take the current stable release, so the installed version is the one that runs for the whole job, even if your `config.toml` enables auto-upgrade. For an unpinned install you can set `SNOWFLAKE_CLI_AUTO_UPGRADE` yourself to override; pinned installs always keep auto-upgrade off.
 

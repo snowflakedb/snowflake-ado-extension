@@ -18,6 +18,7 @@ import * as assert from 'assert';
 import fs from 'fs';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
 import {TEMP_CONFIG_FILE_PATH, TEMP_EXEC_OUTPUT_PATH, MANAGED_HOME_DIR} from './constants'
+import {installerEnv, uvChildEnv, findMissingTools} from '../../src/installSnowflakeCli';
 import {normalizeRequestedVersion, selectInstallSource, validateRequestedVersion} from '../../src/cliVersion';
 
 
@@ -258,6 +259,60 @@ describe('Snowflake Cli configuration', function () {
             for (const version of ['', '3.16', '3.16.*', '3.34.0', '3.34.0rc1', '3.34.0-rc1']) {
                 assert.doesNotThrow(() => validateRequestedVersion(version), version);
             }
+        });
+    });
+    describe('Install environment hardening', function () {
+        const overrides: { [key: string]: string } = {
+            SNOWFLAKE_CLI_MANAGED_REPO: 'https://invalid.example',
+            SNOWFLAKE_CLI_MANAGED_MANIFEST_PUBKEY_FILE: '/nonexistent/pubkey.pem',
+            SNOWFLAKE_CLI_VERSION: '3.34.0',
+            SNOWFLAKE_CLI_MANAGED_HOME: '/nonexistent/managed-home',
+            CURL_HOME: '/nonexistent/curl',
+            UV_DEFAULT_INDEX: 'https://invalid.example/simple',
+            UV_INDEX_URL: 'https://invalid.example/simple',
+            UV_EXTRA_INDEX_URL: 'https://invalid.example/simple',
+            UV_INSECURE_HOST: 'pypi.org',
+            PIP_INDEX_URL: 'https://invalid.example/simple',
+            KEEP_ME: 'kept',
+        };
+
+        beforeEach(function () {
+            Object.assign(process.env, overrides);
+        });
+
+        afterEach(function () {
+            for (const key of Object.keys(overrides)) {
+                delete process.env[key];
+            }
+        });
+
+        it('strips installer override variables and pins the managed home', function () {
+            const env = installerEnv('/agent/snowflake-cli');
+            for (const key of ['SNOWFLAKE_CLI_MANAGED_REPO', 'SNOWFLAKE_CLI_MANAGED_MANIFEST_PUBKEY_FILE', 'SNOWFLAKE_CLI_VERSION', 'CURL_HOME']) {
+                assert.equal(env[key], undefined, key);
+            }
+            assert.equal(env['SNOWFLAKE_CLI_MANAGED_HOME'], '/agent/snowflake-cli');
+            assert.equal(env['NON_INTERACTIVE'], '1');
+            assert.equal(env['SKIP_PATH_PROMPT'], '1');
+            assert.equal(env['KEEP_ME'], 'kept');
+        });
+
+        it('strips uv and pip settings from the PyPI install', function () {
+            const env = uvChildEnv('/agent/bin');
+            for (const key of ['UV_DEFAULT_INDEX', 'UV_INDEX_URL', 'UV_EXTRA_INDEX_URL', 'UV_INSECURE_HOST', 'PIP_INDEX_URL']) {
+                assert.equal(env[key], undefined, key);
+            }
+            assert.equal(env['UV_TOOL_BIN_DIR'], '/agent/bin');
+            assert.equal(env['KEEP_ME'], 'kept');
+        });
+    });
+
+    describe('Installer prerequisites', function () {
+        it('reports the tools missing from the agent', function () {
+            const present = new Set(['curl', 'tar']);
+            const which = (tool: string) => present.has(tool) ? `/usr/bin/${tool}` : undefined;
+            assert.deepEqual(findMissingTools(['curl', 'openssl', 'tar'], which), ['openssl']);
+            assert.deepEqual(findMissingTools(['curl', 'tar'], which), []);
         });
     });
 });

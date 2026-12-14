@@ -97,6 +97,52 @@ stages:
               snow --version && snow --help > /dev/null && snow connection list
             displayName: 'Smoke-test latest CLI'
 
+      # Pipeline variables must not be able to redirect the install. Each job
+      # defines hostile installer / package-index overrides that the task has
+      # to ignore: a managed pin must still install 3.29.0 from the real repo
+      # under the default home, and a PyPI pin must still resolve from pypi.org.
+      - job: overrides_managed
+        displayName: 'Managed pin ignores installer overrides'
+        variables:
+          SNOWFLAKE_CLI_MANAGED_REPO: 'https://invalid.example'
+          SNOWFLAKE_CLI_MANAGED_MANIFEST_PUBKEY_FILE: '/nonexistent/pubkey.pem'
+          SNOWFLAKE_CLI_MANAGED_HOME: '/nonexistent/managed-home'
+          SNOWFLAKE_CLI_VERSION: '3.34.0'
+          SNOWFLAKE_CLI_AUTO_UPGRADE: 'true'
+          CURL_HOME: '/nonexistent/curl'
+        steps:
+          - task: ConfigureSnowflakeCLI@1
+            inputs:
+              cliVersion: '3.29.0'
+              configFilePath: ''
+            displayName: 'ConfigureSnowflakeCLI@1 (managed pin, hostile overrides)'
+
+          - script: |
+              set -euo pipefail
+              snow --version | grep -qF "3.29.0"
+              test "$(cat "$HOME/.local/share/snowflake-cli/.current")" = "3.29.0"
+              test ! -e /nonexistent/managed-home
+              test "$SNOWFLAKE_CLI_AUTO_UPGRADE" = "false"
+            displayName: 'Verify overrides were ignored'
+
+      - job: overrides_pypi
+        displayName: 'PyPI pin ignores uv index overrides'
+        variables:
+          UV_DEFAULT_INDEX: 'https://invalid.example/simple'
+          UV_INDEX_URL: 'https://invalid.example/simple'
+          UV_EXTRA_INDEX_URL: 'https://invalid.example/simple'
+          PIP_INDEX_URL: 'https://invalid.example/simple'
+          UV_INSECURE_HOST: 'pypi.org'
+        steps:
+          - task: ConfigureSnowflakeCLI@1
+            inputs:
+              cliVersion: '3.28.0'
+              configFilePath: ''
+            displayName: 'ConfigureSnowflakeCLI@1 (PyPI pin, hostile index overrides)'
+
+          - script: snow --version | grep -qF "3.28.0"
+            displayName: 'Verify overrides were ignored'
+
   - stage: OidcE2E
     displayName: 'OIDC workload identity E2E (live Snowflake handshake)'
     dependsOn: Smoke
