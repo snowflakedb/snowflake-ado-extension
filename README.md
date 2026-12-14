@@ -2,7 +2,7 @@
 
 ## Usage
 
-This extension streamlines installing and using [Snowflake CLI](https://docs.snowflake.com/developer-guide/snowflake-cli-v2/index) in your Azure Pipelines. The CLI is installed in an isolated way, ensuring it won't conflict with your project dependencies. It automatically sets up the input config file within the `~/.snowflake/` directory.
+This extension streamlines installing and using [Snowflake CLI](https://docs.snowflake.com/developer-guide/snowflake-cli-v2/index) in your Azure Pipelines. The CLI is installed with Snowflake's managed standalone installer, so it doesn't depend on (or conflict with) your project's Python dependencies. It automatically sets up the input config file within the `~/.snowflake/` directory.
 
 The extension contributes a single build task, `ConfigureSnowflakeCLI@1`, that enables automation of your Snowflake CLI workflows, such as deploying Native Apps or running Snowpark scripts within your Snowflake environment.
 
@@ -10,7 +10,13 @@ The extension contributes a single build task, `ConfigureSnowflakeCLI@1`, that e
 
 ### `cliVersion`
 
-The Snowflake CLI version to install. For example, `3.11.0`. If not specified, the latest released version is used.
+The Snowflake CLI version to install. For example, `3.34.0`. If not specified (or set to `latest`), the current stable Snowflake-managed release is installed.
+
+Versions from `3.29.0` use the Snowflake-managed build. The task runs Snowflake's managed installer (`install.sh --version <cliVersion> --no-auto-upgrade`), which verifies the release manifest signature and the binary checksum, and puts `snow` on `PATH` from `~/.local/share/snowflake-cli/bin`. It requires neither Python nor uv. The task fails if the installed version differs from the requested one, and reuses an already-installed version on persistent agents.
+
+CLI auto-upgrade is turned off for the job (`--no-auto-upgrade` and `SNOWFLAKE_CLI_AUTO_UPGRADE=false`), whether you pin `cliVersion` or take the current stable release, so the installed version is the one that runs for the whole job, even if your `config.toml` enables auto-upgrade. For an unpinned install you can set `SNOWFLAKE_CLI_AUTO_UPGRADE` yourself to override; pinned installs always keep auto-upgrade off.
+
+For a `cliVersion` below `3.29.0`, or a PyPI specifier such as `3.16` or `3.16.*`, the task installs exactly that version from PyPI with uv, so existing pins keep working. uv/pip index and config overrides (`UV_*`, `PIP_*`) are ignored for this install, so the package is always resolved from `pypi.org`.
 
 ### `configFilePath`
 

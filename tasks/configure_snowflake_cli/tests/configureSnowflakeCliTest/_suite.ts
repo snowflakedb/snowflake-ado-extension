@@ -17,7 +17,8 @@ import * as path from 'path';
 import * as assert from 'assert';
 import fs from 'fs';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
-import {TEMP_CONFIG_FILE_PATH, TEMP_EXEC_OUTPUT_PATH} from './constants'
+import {TEMP_CONFIG_FILE_PATH, TEMP_EXEC_OUTPUT_PATH, MANAGED_HOME_DIR} from './constants'
+import {normalizeRequestedVersion, selectInstallSource, validateRequestedVersion} from '../../src/cliVersion';
 
 
 describe('Snowflake Cli configuration', function () {
@@ -170,6 +171,93 @@ describe('Snowflake Cli configuration', function () {
             done();
         }).catch((error) => {
             done(error);
+        });
+    });
+    it('it should use the Snowflake-managed install for a pin from 3.29.0 and keep auto-upgrade off', function(done: Mocha.Done) {
+        this.timeout(10000);
+        const tp: string = path.join(__dirname, 'managedInstalledSample.js');
+        process.env['TEST_REQUESTED_VERSION'] = '3.29.0';
+        process.env['TEST_AUTO_UPGRADE_OVERRIDE'] = 'true';
+        const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
+
+        tr.runAsync().then(() => {
+            assert.equal(tr.succeeded, true, 'should have succeeded');
+            assert.equal(tr.warningIssues.length, 0, "should have no warnings");
+            assert.equal(tr.errorIssues.length, 0, "should have no errors");
+            assert.equal(tr.stdout.indexOf('3.29.0 is already installed') >= 0, true, 'should reuse the existing install');
+            assert.equal(tr.stdout.indexOf(`##vso[task.prependpath]${path.join(MANAGED_HOME_DIR, 'bin')}`) >= 0, true, 'should prepend the managed bin directory');
+            assert.match(tr.stdout, /variable=SNOWFLAKE_CLI_AUTO_UPGRADE;[^\]]*\]false/, 'pinned installs always disable auto-upgrade');
+            done();
+        }).catch((error) => {
+            done(error);
+        }).finally(() => {
+            delete process.env['TEST_REQUESTED_VERSION'];
+            delete process.env['TEST_AUTO_UPGRADE_OVERRIDE'];
+        });
+    });
+
+    it('it should fail when the installed managed version differs from the requested one', function(done: Mocha.Done) {
+        this.timeout(10000);
+        const tp: string = path.join(__dirname, 'managedInstalledSample.js');
+        process.env['TEST_REQUESTED_VERSION'] = '3.29.0';
+        process.env['TEST_RECORDED_VERSION'] = '3.34.0';
+        const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
+
+        tr.runAsync().then(() => {
+            assert.equal(tr.succeeded, false, 'should have not succeeded');
+            assert.equal(tr.errorIssues.length, 1, "should have one error");
+            assert.match(tr.errorIssues[0], /Expected Snowflake CLI 3\.29\.0 but the installer installed '3\.34\.0'/);
+            done();
+        }).catch((error) => {
+            done(error);
+        }).finally(() => {
+            delete process.env['TEST_REQUESTED_VERSION'];
+            delete process.env['TEST_RECORDED_VERSION'];
+        });
+    });
+
+    it('it should reject a cliVersion that is not a version', function(done: Mocha.Done) {
+        this.timeout(10000);
+        const tp: string = path.join(__dirname, 'invalidVersionSample.js');
+        const tr: ttm.MockTestRunner = new ttm.MockTestRunner(tp);
+
+        tr.runAsync().then(() => {
+            assert.equal(tr.succeeded, false, 'should have not succeeded');
+            assert.equal(tr.errorIssues.length, 1, "should have one error");
+            assert.match(tr.errorIssues[0], /Invalid cliVersion/);
+            done();
+        }).catch((error) => {
+            done(error);
+        });
+    });
+
+    describe('CLI version selection', function () {
+        it('treats an empty version and latest as the current stable release', function () {
+            assert.equal(normalizeRequestedVersion(undefined), '');
+            assert.equal(normalizeRequestedVersion(''), '');
+            assert.equal(normalizeRequestedVersion(' latest '), '');
+            assert.equal(selectInstallSource(''), 'managed');
+        });
+
+        it('uses the managed build from 3.29.0', function () {
+            for (const version of ['3.29.0', '3.34.0', '3.100.1', '4.0.0', '3.30.0-rc1']) {
+                assert.equal(selectInstallSource(version), 'managed', version);
+            }
+        });
+
+        it('uses PyPI before 3.29.0 and for PyPI specifiers', function () {
+            for (const version of ['3.28.0', '3.15.0', '2.1.0', '3.16', '3.16.*', '3.29', '3.29.0rc1', '3.29.*']) {
+                assert.equal(selectInstallSource(version), 'pypi', version);
+            }
+        });
+
+        it('rejects values that are not versions', function () {
+            for (const version of ['3.16.0; echo', '$(id)', 'v3.16.0', '3..0', '3.16.0 ', '--index-url=x']) {
+                assert.throws(() => validateRequestedVersion(version), /Invalid cliVersion/, version);
+            }
+            for (const version of ['', '3.16', '3.16.*', '3.34.0', '3.34.0rc1', '3.34.0-rc1']) {
+                assert.doesNotThrow(() => validateRequestedVersion(version), version);
+            }
         });
     });
 });

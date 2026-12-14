@@ -1,8 +1,8 @@
 name: Compatibility — latest Snowflake CLI
 
-# Daily scheduled smoke-test that installs the latest published Snowflake
-# CLI release via the same `uv tool install snowflake-cli` path used by
-# the extension's ConfigureSnowflakeCLI task (see
+# Daily scheduled smoke-test that installs the current stable Snowflake CLI
+# release with the same Snowflake-managed installer used by the extension's
+# ConfigureSnowflakeCLI task (see
 # tasks/configure_snowflake_cli/src/installSnowflakeCli.ts).
 #
 # The authoritative end-to-end is the daily run of azure-pipelines.yml in
@@ -28,33 +28,23 @@ jobs:
     name: Install latest CLI via task install path
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      # Mirror the task's pinned uv install (installSnowflakeCli.ts). If
-      # taskutil.ts is bumped to a new uv version without a corresponding
-      # update here, the workflow must be updated in the same PR.
-      - name: Install pinned uv
+      # Mirror the task's managed install (installSnowflakeCli.ts): resolve the
+      # current stable version, then pin it with --version and --no-auto-upgrade.
+      - name: Install latest Snowflake CLI
         run: |
           set -euo pipefail
-          UV_VERSION="0.13.5"
-          UV_SHA256="f68d291c75783122dad58ab77def0e13f3233f358731db5d6d7e8715603b928f"
-          UV_ARCHIVE="uv-x86_64-unknown-linux-gnu.tar.gz"
-          curl -fsSL -o "/tmp/${UV_ARCHIVE}" \
-            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${UV_ARCHIVE}"
-          echo "${UV_SHA256}  /tmp/${UV_ARCHIVE}" | sha256sum -c -
-          tar -xzf "/tmp/${UV_ARCHIVE}" -C /tmp
-          sudo install -m 0755 "/tmp/uv-x86_64-unknown-linux-gnu/uv" /usr/local/bin/uv
-          uv --version
-
-      - name: Install latest Snowflake CLI
-        run: uv tool install snowflake-cli
+          REPO="https://sfc-repo.snowflakecomputing.com/snowflake-cli"
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          STABLE="$(curl -q -fsSL "${REPO}/stable_version.txt" | tr -d '[:space:]')"
+          curl -q -fsSL "${REPO}/install.sh" -o "${WORK_DIR}/install-snowflake-cli.sh"
+          NON_INTERACTIVE=1 SKIP_PATH_PROMPT=1 \
+            sh "${WORK_DIR}/install-snowflake-cli.sh" --version "$STABLE" --no-auto-upgrade
+          echo "$HOME/.local/share/snowflake-cli/bin" >> "$GITHUB_PATH"
 
       - name: Smoke-test installed CLI
         run: |
           set -e
-          export PATH="$HOME/.local/bin:$PATH"
           snow --version
           snow --help > /dev/null
           snow connection list > /dev/null

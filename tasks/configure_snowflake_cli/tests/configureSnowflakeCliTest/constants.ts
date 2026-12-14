@@ -17,3 +17,6 @@
 
 export const TEMP_EXEC_OUTPUT_PATH = path.join(__dirname, 'temp', 'executable_output_path');
 export const TEMP_CONFIG_FILE_PATH = path.join(__dirname, 'temp', 'config_folder');
+
+export const MANAGED_TEST_HOME = path.join(__dirname, 'temp', 'managed_agent_home');
+export const MANAGED_HOME_DIR = path.join(MANAGED_TEST_HOME, '.local', 'share', 'snowflake-cli');

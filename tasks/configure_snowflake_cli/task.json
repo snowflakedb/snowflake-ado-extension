@@ -29,7 +29,7 @@
             "label": "Snowflake CLI version",
             "defaultValue": "latest",
             "required": true,
-            "helpMarkDown": "The Snowflake CLI version to be installed."
+            "helpMarkDown": "The Snowflake CLI version to be installed, for example 3.34.0. Set to latest (or leave empty) to install the current stable Snowflake-managed release. Versions from 3.29.0 use the Snowflake-managed build; earlier versions and PyPI specifiers such as 3.16 or 3.16.* are installed from PyPI."
         },
         {
             "name": "useWorkloadIdentity",

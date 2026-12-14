@@ -48,14 +48,35 @@ stages:
               EOF
             displayName: 'Create Sample config.toml'
 
+          # A pin below 3.29.0 has no Snowflake-managed build and installs from PyPI.
           - task: ConfigureSnowflakeCLI@1
             inputs:
               configFilePath: './config.toml'
               cliVersion: '3.15.0'
-            displayName: 'ConfigureSnowflakeCLI@1 (pinned CLI)'
+            displayName: 'ConfigureSnowflakeCLI@1 (pinned CLI, PyPI fallback)'
 
-          - script: snow connection list
-            displayName: 'snow connection list'
+          - script: |
+              set -euo pipefail
+              snow --version | grep -qF "3.15.0"
+              test "$(command -v snow)" != "$HOME/.local/share/snowflake-cli/bin/snow"
+              snow connection list
+            displayName: 'snow connection list (PyPI fallback)'
+
+          # A pin from 3.29.0 installs the Snowflake-managed CLI with auto-upgrade off.
+          - task: ConfigureSnowflakeCLI@1
+            inputs:
+              configFilePath: './config.toml'
+              cliVersion: '3.29.0'
+            displayName: 'ConfigureSnowflakeCLI@1 (pinned CLI, Snowflake-managed)'
+
+          - script: |
+              set -euo pipefail
+              snow --version | grep -qF "3.29.0"
+              test "$(readlink "$HOME/.local/share/snowflake-cli/bin/snow")" = "$HOME/.local/share/snowflake-cli/3.29.0/snow"
+              test "$(cat "$HOME/.local/share/snowflake-cli/.current")" = "3.29.0"
+              test "$SNOWFLAKE_CLI_AUTO_UPGRADE" = "false"
+              snow connection list
+            displayName: 'snow connection list (Snowflake-managed pin)'
 
           # Compat check against the latest published Snowflake CLI release. Paired
           # with the pinned-version step above so regressions in either the CLI or
@@ -68,7 +89,12 @@ stages:
               cliVersion: 'latest'
             displayName: 'ConfigureSnowflakeCLI@1 (latest CLI)'
 
-          - script: snow --version && snow --help > /dev/null && snow connection list
+          - script: |
+              set -euo pipefail
+              STABLE="$(curl -q -fsSL https://sfc-repo.snowflakecomputing.com/snowflake-cli/stable_version.txt | tr -d '[:space:]')"
+              test "$(cat "$HOME/.local/share/snowflake-cli/.current")" = "$STABLE"
+              test "$SNOWFLAKE_CLI_AUTO_UPGRADE" = "false"
+              snow --version && snow --help > /dev/null && snow connection list
             displayName: 'Smoke-test latest CLI'
 
   - stage: OidcE2E

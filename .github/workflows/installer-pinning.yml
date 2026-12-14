@@ -1,0 +1,47 @@
+name: Managed installer pinning contract
+
+# The ConfigureSnowflakeCLI task depends on the published Snowflake-managed
+# install.sh supporting `--version` and `--no-auto-upgrade` (first published
+# with Snowflake CLI 3.34.0). An installer without these flags ignores
+# --version and installs the current stable release, so it is detected from the
+# script text and never run. Otherwise this runs a real pinned install of a
+# non-stable release; the pin must differ from stable for an ignored --version
+# to be noticed.
+
+on:
+  pull_request:
+    paths:
+      - 'tasks/configure_snowflake_cli/src/**'
+      - '.github/workflows/installer-pinning.yml'
+  schedule:
+    - cron: '47 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer-pinning:
+    runs-on: ubuntu-latest
+    env:
+      PINNED_VERSION: '3.29.0'
+    steps:
+      - name: Verify the published installer pins versions
+        run: |
+          set -euo pipefail
+          REPO="https://sfc-repo.snowflakecomputing.com/snowflake-cli"
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+          curl -q -fsSL "${REPO}/install.sh" -o "${WORK_DIR}/install-snowflake-cli.sh"
+          if ! grep -q -- '--no-auto-upgrade' "${WORK_DIR}/install-snowflake-cli.sh"; then
+            echo "::error::sfc-repo serves an install.sh without --version/--no-auto-upgrade; managed pins in the task will fail."
+            exit 1
+          fi
+          STABLE="$(curl -q -fsSL "${REPO}/stable_version.txt" | tr -d '[:space:]')"
+          test "$STABLE" != "$PINNED_VERSION" || { echo "PINNED_VERSION must not be the stable release (${STABLE})"; exit 1; }
+          NON_INTERACTIVE=1 SKIP_PATH_PROMPT=1 \
+            sh "${WORK_DIR}/install-snowflake-cli.sh" --version "$PINNED_VERSION" --no-auto-upgrade
+          test "$(tr -d '[:space:]' < "$HOME/.local/share/snowflake-cli/.current")" = "$PINNED_VERSION"
+          "$HOME/.local/share/snowflake-cli/bin/snow" --version | grep -qF "$PINNED_VERSION"
+          grep -qx 'auto_upgrade = false' "$HOME/.config/snowflake/config.toml"
+          echo "Published install.sh pins ${PINNED_VERSION} (stable is ${STABLE}) and disables auto-upgrade."
