@@ -20,10 +20,37 @@ export const MANAGED_MIN_MINOR = 29;
 // Accepted `cliVersion` values: empty, an exact version (3.34.0, 3.34.0rc1),
 // or a PyPI wildcard (3.16.*). Anything else is rejected before it reaches an
 // installer.
-const CLI_VERSION_PATTERN = /^([0-9]+(\.[0-9]+)*\.\*|[0-9]+(\.[0-9]+)+([.-]?[A-Za-z0-9]+)*)?$/;
+//
+// The suffix is an optional leading identifier followed by strictly delimited
+// segments, so every character can only be matched one way. A nested optional
+// delimiter (`([.-]?[A-Za-z0-9]+)*`) backtracks exponentially on malformed
+// input.
+const CLI_VERSION_PATTERN = /^([0-9]+(\.[0-9]+)*\.\*|[0-9]+(\.[0-9]+)+([A-Za-z][A-Za-z0-9]*)?([.-][A-Za-z0-9]+)*)?$/;
 
 // Exact versions that the Snowflake-managed installer can pin.
 const MANAGED_VERSION_PATTERN = /^([0-9]+)\.([0-9]+)\.([0-9]+)(-[A-Za-z0-9]+)?$/;
+
+// Parses the content of the repository's stable_version.txt. Only an exact
+// version is accepted (no wildcards), and surrounding whitespace is trimmed
+// without collapsing whitespace inside the value.
+export function parseStableVersion(raw: string, url: string): string {
+    const stable = raw.trim();
+    if (!MANAGED_VERSION_PATTERN.test(stable)) {
+        throw new Error(`${url} did not return a valid Snowflake CLI version: '${stable.slice(0, 80)}'.`);
+    }
+    return stable;
+}
+
+// Pinned installs always keep auto-upgrade off. Unpinned installs default to
+// off and respect an explicit override. An empty or whitespace-only override
+// counts as unset: the CLI would then fall back to config.toml, which could
+// leave auto-upgrade enabled.
+export function resolveAutoUpgrade(requestedVersion: string, override: string | undefined): string {
+    if (requestedVersion !== '') {
+        return 'false';
+    }
+    return override?.trim() || 'false';
+}
 
 export type InstallSource = 'managed' | 'pypi';
 

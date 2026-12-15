@@ -172,12 +172,7 @@ function resolveStableVersion(): string {
     if (result.code !== 0) {
         throw new Error(`Failed to resolve the current stable Snowflake CLI version from ${url}: ${result.stderr}`);
     }
-    const stable = result.stdout.replace(/\s+/g, '');
-    versions.validateRequestedVersion(stable);
-    if (stable === '') {
-        throw new Error(`${url} did not return a version.`);
-    }
-    return stable;
+    return versions.parseStableVersion(result.stdout, url);
 }
 
 export function installerEnv(home: string): { [key: string]: string } {
@@ -230,7 +225,7 @@ function isManagedVersionInstalled(home: string, version: string): boolean {
 
 function readInstalledManagedVersion(home: string): string {
     try {
-        return fs.readFileSync(path.join(home, '.current'), 'utf8').replace(/\s+/g, '');
+        return fs.readFileSync(path.join(home, '.current'), 'utf8').trim();
     }
     catch {
         return '';
@@ -286,9 +281,7 @@ function installManagedSnowflakeCli(requestedVersion: string) {
     // --no-auto-upgrade; the environment variable overrides config either way.
     // Pinned installs always keep auto-upgrade off. Unpinned installs default
     // to off and respect an explicit override.
-    const autoUpgrade = requestedVersion !== ''
-        ? 'false'
-        : (tl.getVariable(utils.SNOWFLAKE_CLI_AUTO_UPGRADE) ?? 'false');
+    const autoUpgrade = versions.resolveAutoUpgrade(requestedVersion, tl.getVariable(utils.SNOWFLAKE_CLI_AUTO_UPGRADE));
     tl.setVariable(utils.SNOWFLAKE_CLI_AUTO_UPGRADE, autoUpgrade);
     process.env[utils.SNOWFLAKE_CLI_AUTO_UPGRADE] = autoUpgrade;
 

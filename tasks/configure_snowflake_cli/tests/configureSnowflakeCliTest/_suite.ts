@@ -19,7 +19,7 @@ import fs from 'fs';
 import * as ttm from 'azure-pipelines-task-lib/mock-test';
 import {TEMP_CONFIG_FILE_PATH, TEMP_EXEC_OUTPUT_PATH, MANAGED_HOME_DIR} from './constants'
 import {installerEnv, uvChildEnv, findMissingTools} from '../../src/installSnowflakeCli';
-import {normalizeRequestedVersion, selectInstallSource, validateRequestedVersion} from '../../src/cliVersion';
+import {normalizeRequestedVersion, parseStableVersion, resolveAutoUpgrade, selectInstallSource, validateRequestedVersion} from '../../src/cliVersion';
 
 
 describe('Snowflake Cli configuration', function () {
@@ -259,6 +259,55 @@ describe('Snowflake Cli configuration', function () {
             for (const version of ['', '3.16', '3.16.*', '3.34.0', '3.34.0rc1', '3.34.0-rc1']) {
                 assert.doesNotThrow(() => validateRequestedVersion(version), version);
             }
+        });
+
+        it('accepts the version forms PyPI and the managed build publish', function () {
+            for (const version of ['3.34.0', '3.34.0rc1', '3.34.0-rc1', '3.34.0-rc.1', '3.34.0.post1', '3.34.0a1.dev2', '3.34.0.1']) {
+                assert.doesNotThrow(() => validateRequestedVersion(version), version);
+            }
+        });
+
+        it('rejects malformed input in linear time', function () {
+            // The previous pattern backtracked exponentially: 26 letters took ~2.5s.
+            const started = Date.now();
+            for (const letters of [26, 40, 5000]) {
+                assert.throws(() => validateRequestedVersion('3.34.0' + 'a'.repeat(letters) + '!'), /Invalid cliVersion/);
+            }
+            assert.ok(Date.now() - started < 500, `validation took ${Date.now() - started}ms`);
+        });
+    });
+
+    describe('Stable version resolution', function () {
+        const url = 'https://example.invalid/stable_version.txt';
+
+        it('trims surrounding whitespace', function () {
+            assert.equal(parseStableVersion('3.35.0\n', url), '3.35.0');
+            assert.equal(parseStableVersion('  3.35.0\r\n', url), '3.35.0');
+        });
+
+        it('rejects values that are not an exact version and names the source', function () {
+            for (const raw of ['', '\n', '3.35.0\nfoo', '3.35.*', '3.35', 'latest', '<html>Not Found</html>', '3.35.0 3.36.0']) {
+                assert.throws(() => parseStableVersion(raw, url), new RegExp(`${url} did not return a valid Snowflake CLI version`), JSON.stringify(raw));
+            }
+        });
+    });
+
+    describe('Auto-upgrade setting', function () {
+        it('always disables auto-upgrade for pinned installs', function () {
+            for (const override of [undefined, '', 'true', ' true ']) {
+                assert.equal(resolveAutoUpgrade('3.29.0', override), 'false');
+            }
+        });
+
+        it('defaults to off for unpinned installs and treats empty as unset', function () {
+            for (const override of [undefined, '', '   ']) {
+                assert.equal(resolveAutoUpgrade('', override), 'false');
+            }
+        });
+
+        it('respects an explicit override for unpinned installs', function () {
+            assert.equal(resolveAutoUpgrade('', 'true'), 'true');
+            assert.equal(resolveAutoUpgrade('', ' true '), 'true');
         });
     });
     describe('Install environment hardening', function () {
