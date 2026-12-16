@@ -38,7 +38,7 @@ async function run() {
         if (useWorkloadIdentity && !connectedServiceName) {
             throw new Error('connectedServiceName is required when useWorkloadIdentity is true.');
         }
-        installSnowflakeCli(cliVersion);
+        await installSnowflakeCli(cliVersion);
         setupConfigFile(configFilePath);
         if (useWorkloadIdentity) {
             await setupWorkloadIdentity(connectedServiceName!);
