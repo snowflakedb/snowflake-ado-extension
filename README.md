@@ -48,11 +48,14 @@ To set up workload identity authentication, follow these steps:
 
 3. **Configure Snowflake**:
 
-   Create a service user with OIDC workload identity. The claim values for Azure DevOps OIDC tokens follow predictable patterns:
+   Create a service user with OIDC workload identity. Copy the **Issuer** and **Subject identifier** verbatim from the service connection's workload identity federation details in Azure DevOps. Their format depends on which issuer the service connection uses:
 
-   - **Issuer** (`iss`): `https://vstoken.dev.azure.com/<Azure-AD-Tenant-ID>`
-   - **Subject** (`sub`): `sc://<ADO-Org-Name>/<ADO-Project-Name>/<Service-Connection-Name>`
-   - **Audience** (`aud`): `api://AzureADTokenExchange`
+   | Issuer type | Issuer (`iss`) | Subject (`sub`) |
+   |---|---|---|
+   | Microsoft Entra (default for new service connections) | `https://login.microsoftonline.com/<Entra-Tenant-ID>/v2.0` | `<Entra-prefix>/sc/<ADO-Organization-ID>/<Service-Connection-ID>` |
+   | Azure DevOps (deprecated; retires July 1, 2027) | `https://vstoken.dev.azure.com/<ADO-Organization-ID>` | `sc://<ADO-Org-Name>/<ADO-Project-Name>/<Service-Connection-Name>` |
+
+   The audience (`aud`) is `api://AzureADTokenExchange` for both. Don't mix the columns: the Azure DevOps issuer takes the organization ID, not the Entra tenant ID. See Microsoft's [workload identity troubleshooting](https://learn.microsoft.com/azure/devops/pipelines/release/troubleshoot-workload-identity) for the formats.
 
    Use these values to create (or alter) the Snowflake user:
 
@@ -60,8 +63,8 @@ To set up workload identity authentication, follow these steps:
    CREATE USER <username>
      WORKLOAD_IDENTITY = (
        TYPE = OIDC
-       ISSUER = 'https://vstoken.dev.azure.com/<Azure-AD-Tenant-ID>'
-       SUBJECT = 'sc://<ADO-Org-Name>/<ADO-Project-Name>/<Service-Connection-Name>'
+       ISSUER = 'https://login.microsoftonline.com/<Entra-Tenant-ID>/v2.0'
+       SUBJECT = '<Subject identifier from the service connection>'
        OIDC_AUDIENCE_LIST = ('api://AzureADTokenExchange')
      )
      TYPE = SERVICE
